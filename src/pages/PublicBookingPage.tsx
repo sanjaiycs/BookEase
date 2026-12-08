@@ -66,8 +66,12 @@ interface SlotItem {
 }
 
 export function PublicBookingPage({ slug }: { slug: string }) {
-  const { navigate } = useRouter();
+  const { navigate, search } = useRouter();
   const { user, apiFetch } = useAuth();
+  const initialParams = useMemo(() => new URLSearchParams(search), [search]);
+  const initialServiceIdParam = Number(initialParams.get('serviceId') || 0);
+  const initialDateParam = initialParams.get('date') || '';
+  const initialTimeParam = initialParams.get('time') || '';
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -77,7 +81,9 @@ export function PublicBookingPage({ slug }: { slug: string }) {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
   const [selectedStaffId, setSelectedStaffId] = useState<number | null>(null); // null = Any available
-  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateString(1));
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    /^\d{4}-\d{2}-\d{2}$/.test(initialDateParam) ? initialDateParam : getTodayDateString(1)
+  );
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<SlotItem | null>(null);
@@ -132,7 +138,10 @@ export function PublicBookingPage({ slug }: { slug: string }) {
       .then((res) => {
         setData(res);
         if (res.services?.length > 0) {
-          setSelectedService(res.services[0]);
+          const matchedSvc = initialServiceIdParam
+            ? res.services.find((s: ServiceItem) => s.id === initialServiceIdParam)
+            : null;
+          setSelectedService(matchedSvc || res.services[0]);
         }
         const reqMode = res.settings?.paymentRequirement || 'OPTIONAL';
         if (reqMode === 'FULL') setPaymentOption('FULL');
@@ -142,7 +151,7 @@ export function PublicBookingPage({ slug }: { slug: string }) {
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [slug]);
+  }, [slug, initialServiceIdParam]);
 
   // Fetch genuinely available slots whenever service, staff, or date changes
   useEffect(() => {
@@ -158,10 +167,17 @@ export function PublicBookingPage({ slug }: { slug: string }) {
     }
     fetch(`/api/public/businesses/${encodeURIComponent(slug)}/slots?${params.toString()}`)
       .then((r) => r.json())
-      .then((res) => setSlots(res.slots || []))
+      .then((res) => {
+        const fetched: SlotItem[] = res.slots || [];
+        setSlots(fetched);
+        if (initialTimeParam) {
+          const matched = fetched.find((s) => s.startTime === initialTimeParam);
+          if (matched) setSelectedSlot(matched);
+        }
+      })
       .catch(() => setSlots([]))
       .finally(() => setSlotsLoading(false));
-  }, [slug, selectedService, selectedStaffId, selectedDate]);
+  }, [slug, selectedService, selectedStaffId, selectedDate, initialTimeParam]);
 
   const categories = useMemo(() => {
     if (!data?.services) return ['All'];
